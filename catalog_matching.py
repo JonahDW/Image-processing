@@ -205,7 +205,7 @@ class ExternalCatalog:
         self.freq  = freq
 
         # If quality flag is present, exclude flagged sources
-        if column_dict['quality_flag']:
+        if 'quality_flag' in column_dict:
             self.cat = self.cat[self.cat[column_dict['quality_flag']] == 1]
             n_rejected = len(self.cat[self.cat[column_dict['quality_flag']] == 0])
             if  n_rejected > 0:
@@ -224,16 +224,16 @@ class ExternalCatalog:
         self.reduced_cat['minax'] = self.reduced_cat['minax'].to(u.deg)
         self.reduced_cat['ra']    = self.reduced_cat['ra'].to(u.deg)
         self.reduced_cat['dec']   = self.reduced_cat['dec'].to(u.deg)
-        if column_dict['peak_flux']:
+        if 'peak_flux' in column_dict:
             self.reduced_cat['peak_flux'] = self.reduced_cat['peak_flux'].to(u.Jy/u.beam)
-        if column_dict['total_flux']:
+        if 'total_flux' in column_dict:
             self.reduced_cat['total_flux'] = self.reduced_cat['total_flux'].to(u.Jy)
 
         self.sources = [SourceEllipse(source) for source in self.reduced_cat]
 
 class BDSFCatalog:
 
-    def __init__(self, catalog, filename, survey_name=None, ra_center=None, dec_center=None, fov=None):
+    def __init__(self, catalog, filename, survey_name=None, ra_center=None, dec_center=None, fov=None, noheader=False):
         self.dirname = os.path.dirname(filename)
         self.cat = catalog
 
@@ -269,29 +269,54 @@ class BDSFCatalog:
         # Parse meta
         self.header = catalog.meta
 
-        self.BMaj = float(self.header['SF_BMAJ'])*3600 #arcsec
-        self.BMin = float(self.header['SF_BMIN'])*3600 #arcsec
-        self.BPA = float(self.header['SF_BPA'])
+        if 'SF_BMAJ' in self.header:
+            self.BMaj = float(self.header['SF_BMAJ'])*3600 #arcsec
+            self.BMin = float(self.header['SF_BMIN'])*3600 #arcsec
+            self.BPA  = float(self.header['SF_BPA'])
+        elif 'BMAJ' in self.header:
+            self.BMaj = float(self.header['BMAJ'])*3600 #arcsec
+            self.BMin = float(self.header['BMIN'])*3600 #arcsec
+            self.BPA  = float(self.header['BPA'])
+        else:
+            # Estimate beam properties from catalog
+            print('No beam information found in header, estimating beam size..')
+            smallest_maj = np.argmin(self.cat['Maj'][self.cat['DC_Maj'] > 0])
+            self.BMaj = self.cat['Maj'][smallest_maj] * 3600 #arcsec
+            self.BMin = np.min(self.cat['Min'][self.cat['DC_Min'] > 0]) * 3600 #arcsec
+            self.BPA  = self.cat['PA'][smallest_maj]
 
-        # Determine frequency axis:
-        for i in range(1,5):
-            if 'FREQ' in self.header['CTYPE'+str(i)]:
-                freq_idx = i
-                break
-        self.freq = float(self.header['CRVAL'+str(freq_idx)])/1e6 #MHz
-        #self.dfreq = float(self.header['CDELT'+str(freq_idx)])/1e6 #MHz
+        try:
+            # Determine frequency axis:
+            for i in range(1,5):
+                if 'FREQ' in self.header['CTYPE'+str(i)]:
+                    freq_idx = i
+                    break
+            self.freq = float(self.header['CRVAL'+str(freq_idx)])/1e6 #MHz
+            #self.dfreq = float(self.header['CDELT'+str(freq_idx)])/1e6 #MHz
+        except KeyError:
+            print("No frequency found in header, will not be able to scale flux densities")
+            self.freq = None
 
         # Determine center and fov, either from input or header
         if ra_center is None:
-            self.center = SkyCoord(float(self.header['CRVAL1'])*u.degree,
-                                   float(self.header['CRVAL2'])*u.degree)
+            if 'CRVAL1' in self.header:
+                self.center = SkyCoord(float(self.header['CRVAL1'])*u.degree,
+                                       float(self.header['CRVAL2'])*u.degree)
+            else:
+                print("Image center cannot be obtained from header, estimating from catalog..")
+                self.center = SkyCoord(np.median(self.cat['RA'])*u.degree,
+                                       np.median(self.cat['DEC'])*u.degree)
         else:
             self.center = SkyCoord(ra_center*u.degree,dec_center*u.degree)
 
         if fov is None:
-            dec_fov = abs(float(self.header['CDELT1']))*float(self.header['CRPIX1'])*2
-            self.fov = dec_fov/np.cos(self.center.dec.rad) * u.degree
-            self.uncorrected_fov = dec_fov
+            if 'CDELT1' in self.header:
+                dec_fov = abs(float(self.header['CDELT1']))*float(self.header['CRPIX1'])*2
+                self.fov = dec_fov/np.cos(self.center.dec.rad) * u.degree
+                self.uncorrected_fov = dec_fov
+            else:
+                print("Image size cannot be obtained from header and is not specified, defaulting to 1.0 deg")
+                self.fov = 1.0 * u.degree
         else:
             self.fov = fov*u.degree
 
@@ -303,6 +328,10 @@ class BDSFCatalog:
         if survey_name is not None:
             self.name = survey_name
 
+        if not 'AXIS' in self.header or noheader:
+            # Continue matching without using header information
+            self.header = None
+
     def query_catalog(self, ext_cat_name):
         """
         Query external catalog on the internet
@@ -313,7 +342,6 @@ class BDSFCatalog:
         Returns:
         ext_cat (Table) -- Table of external catalogue
         """
-
         # Query NVSS
         if ext_cat_name == 'NVSS':
             ext_table = sc.getnvssdata(ra = [self.center.ra.to_string(u.hourangle, sep=' ')],
@@ -393,6 +421,11 @@ def match_catalogs(internal, external, extbig, sigma_extent, search_dist, overla
         big = internal
         small = external
 
+    if internal.header is not None:
+        header = helpers.make_header(internal.header)
+    else:
+        header = None
+
     # Get matches for each source in 'big' catalog
     matches = []
     n_matches = 0
@@ -403,8 +436,7 @@ def match_catalogs(internal, external, extbig, sigma_extent, search_dist, overla
                                        small.reduced_cat['minax'],
                                        small.reduced_cat['pa'],
                                        sigma_extent, search_dist,
-                                       helpers.make_header(internal.header),
-                                       overlap_percentage)
+                                       header, overlap_percentage)
         n_matches += len(matched_sources)
         matches.append(matched_sources)
 
@@ -432,6 +464,11 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
     match_info (dict) -- Dictionary of astrometric, flux offsets, and
                          spectral indices, including summary statistics
     """
+    # Frequency ratio to use for spectral indices
+    if internal.freq is None:
+        freq_ratio = 1.0
+    else:
+        freq_ratio = external.freq/internal.freq
 
     # Determine which catalog has the bigger beam to parse matches properly
     if extbig:
@@ -444,9 +481,7 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
     match_info = {}
 
     # Astrometric offsets
-    dDEC      = []
-    dRA       = []
-    n_matches = []
+    dDEC, dRA, n_matches = [], [], []
     for i, match in enumerate(matches):
         if len(match) > 0:
             for m in match:
@@ -474,24 +509,16 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
         match_info['offset']['stats'][mmdat]={}
         for cl in matching_class:
             match_info['offset']['stats'][mmdat][str(cl)] = {}
-
             if cl == 'Full':
                 stats_select = np.ones(len(n_matches)).astype(dtype=bool)
             else:
                 stats_select = match_info['offset']['n_matches'] == cl
-
             for getst in get_stats:
                 match_info['offset']['stats'][mmdat][str(cl)][getst.__name__] = getst((match_info['offset'][mmdat][stats_select]))
 
     # Flux offsets
     match_info['fluxes'] = {}
-
-    ext_flux    = []
-    int_flux    = []
-    separation  = []
-    n_matches   = []
-    match_alpha = []
-
+    ext_flux, int_flux, separation, n_matches, match_alpha = [], [], [], [], []
     for i, match in enumerate(matches):
         if len(match) > 0:
             # Determine based on chosen flux type
@@ -514,8 +541,7 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
                 ext_flux.append(small_flux)
                 int_flux.append(big_flux)
                 flux_ratio = small_flux/big_flux
-
-            match_alpha.append(np.log(flux_ratio)/np.log(external.freq/internal.freq))
+            match_alpha.append(np.log(flux_ratio)/np.log(freq_ratio))
 
             source_coord = SkyCoord(big_sources[i].RA, big_sources[i].DEC, unit='deg')
             separation.append(source_coord.separation(internal.center).deg)
@@ -529,7 +555,7 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
     match_info['fluxes'][fluxtype]['match_alpha'] = match_alpha
 
     # Scale flux density to proper frequency
-    ext_flux_corrected = np.array(ext_flux) * (internal.freq/external.freq)**alpha
+    ext_flux_corrected = np.array(ext_flux) * (1/freq_ratio)**alpha
     dFlux = np.array(int_flux)/ext_flux_corrected
 
     match_info['fluxes'][fluxtype]['alpha'] = alpha
@@ -811,10 +837,12 @@ def main():
     fov = args.fov
 
     input_cat = Table.read(input_cat_file)
+    print("Reading in catalog "+input_cat_file)
     int_catalog = BDSFCatalog(input_cat, input_cat_file, 
                               survey_name, ra_center, dec_center, fov)
 
     if os.path.exists(ext_cat):
+        print("Reading in catalog "+ext_cat)
         ext_table = Table.read(ext_cat)
         if 'bdsfcat' in ext_cat:
             ext_catalog = BDSFCatalog(ext_table, ext_cat, 
@@ -938,6 +966,9 @@ def new_argument_parser():
     parser.add_argument("--fov", default=None, type=float,
                         help="""Assumed FOV (degrees) for matching to external catalogues.
                                 (default = use FOV of input image).""")
+    parser.add_argument("--noheader", action='store_true',
+                        help="""Do not use header information for matching, e.g. for deprojection.
+                                Current recommended way of dealing with coordinate system issues.""")
     parser.add_argument('-d', '--dpi', default=300,
                         help="""DPI of the output images (default = 300).""")
 
