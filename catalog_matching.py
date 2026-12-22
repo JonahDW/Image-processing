@@ -69,7 +69,7 @@ class SourceEllipse:
 
         # this factor just increases the number of sources to check
         # so no harm to the process, it is of the order of sub-arcsec
-        dra, ddec           = self.skycoord.spherical_offsets_to(offset_coord)
+        dra, ddec = self.skycoord.spherical_offsets_to(offset_coord)
         deprojection_factor = (np.sqrt( (dra)**2 + (ddec)**2 ) / sky_separation).value
 
         # The Gaussians are given in FWHM Bmaj, Bmin
@@ -109,11 +109,9 @@ class SourceEllipse:
                 ra_to_s_where = np.where(ra_to_s)[0]
 
                 if max(ra_check_s_where.shape) > 0 or max(ra_to_s_where.shape) > 0:
-
-                    do_they_overlap       = False
-
-                    split_check_s_source  = helpers.ellipse_RA_check(check_source)
-                    split_to_s_sources    = helpers.ellipse_RA_check(to_sources)
+                    do_they_overlap      = False
+                    split_check_s_source = helpers.ellipse_RA_check(check_source)
+                    split_to_s_sources   = helpers.ellipse_RA_check(to_sources)
 
                     for a in range(len(split_check_s_source)):
                         for b in range(len(split_to_s_sources)):
@@ -124,13 +122,11 @@ class SourceEllipse:
                                 # evaluate the sub components of the sources
                                 #
                                 if do_they_overlap_split == True:
-                                    
                                     intersection_area = Polygon(split_check_s_source[a]).intersection(Polygon(split_to_s_sources[b])).area
                                     check_source_area = Polygon(split_check_s_source[a]).area
                                     to_sources_area   = Polygon(split_to_s_sources[b]).area
 
                                     if (intersection_area != check_source_area) and  (intersection_area != to_sources_area):
-
                                         areas_percentage = [intersection_area/check_source_area, intersection_area/to_sources_area]
 
                                         if max(areas_percentage) * 100 > overlap_percentage:
@@ -154,13 +150,11 @@ class SourceEllipse:
                     # evaluates the overlap in area 
                     #
                     if do_they_overlap == True:
-
                         intersection_area = Polygon(check_source).intersection(Polygon(to_sources)).area
                         check_source_area = Polygon(check_source).area
                         to_sources_area   = Polygon(to_sources).area
 
                         if (intersection_area != check_source_area) and  (intersection_area != to_sources_area):
-
                             areas_percentage = [intersection_area/check_source_area, intersection_area/to_sources_area]
 
                             if max(areas_percentage) * 100 < overlap_percentage:
@@ -541,7 +535,12 @@ def info_match(internal, external, matches, extbig, fluxtype, alpha):
                 ext_flux.append(small_flux)
                 int_flux.append(big_flux)
                 flux_ratio = small_flux/big_flux
-            match_alpha.append(np.log(flux_ratio)/np.log(freq_ratio))
+
+            # Prevent spectral index from diverging
+            if np.abs(freq_ratio - 1) < 1e-5:
+                match_alpha.append(np.nan)
+            else:
+                match_alpha.append(np.log(flux_ratio)/np.log(freq_ratio))
 
             source_coord = SkyCoord(big_sources[i].RA, big_sources[i].DEC, unit='deg')
             separation.append(source_coord.separation(internal.center).deg)

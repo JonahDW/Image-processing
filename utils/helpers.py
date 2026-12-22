@@ -13,6 +13,8 @@ import astropy.wcs as WCS
 import casacore.images as pim
 from matplotlib.patches import Ellipse
 
+from regions import EllipseSkyRegion, Regions
+
 def pickle_to_file(data, fname):
     fh = open(fname, 'wb')
     pickle.dump(data, fh)
@@ -52,6 +54,58 @@ def open_catalog(file):
         cat = Table.read(file)
 
     return cat
+
+def catalog_to_regions(catalog, ra='RA', dec='DEC', majax='Maj', minax='Min', PA='PA'):
+    """
+    Convert catalog to a list of regions
+
+    Keyword arguments:
+    catalog (table) -- Input catalog
+    ra, dec, majax, minax, PA (str) -- Column names of containing required variables
+
+    Returns:
+    List or elliptical regions
+    """
+    regions = Regions([
+        EllipseSkyRegion(center=SkyCoord(source[ra], source[dec], unit='deg'),
+                        height=source[majax]*u.deg, width=source[minax]*u.deg,
+                        angle=source[PA]*u.deg) for source in catalog])
+    return regions
+
+def bdsf_catalog_galactic(catalog):
+    """
+    If an image is in galactic coordinates, 
+    PyBDSF RA and DEC actually represent
+    GLON and GLAT. Fix table accordingly.
+    """
+    source_coord = SkyCoord(catalog['RA'],catalog['DEC'], frame='galactic')
+    eq = source_coord.transform_to('icrs')
+
+    catalog.rename_column('RA','GLON')
+    catalog.rename_column('E_RA','E_GLON')
+    catalog.rename_column('DEC','GLAT')
+    catalog.rename_column('E_DEC','E_GLAT')
+
+    # These are not present in gaul catalog so skip if not found
+    try:
+        catalog.rename_column('RA_max','GLON_max')
+        catalog.rename_column('E_RA_max','E_GLON_max')
+        catalog.rename_column('DEC_max','GLAT_max')
+        catalog.rename_column('E_DEC_max','E_GLAT_max')
+    except KeyError:
+        pass
+
+    try:
+        idx = catalog.colnames.index('E_GLAT')
+        catalog.add_columns([eq.ra,eq.dec],
+                            names=['RA','DEC'],
+                            indexes=[idx+1,idx+1])
+    except ValueError:
+        # Replace columns instead
+        catalog.replace_column('RA', eq.ra)
+        catalog.replace_column('DEC', eq.dec)
+
+    return catalog
 
 def make_header(catheader):
     """
@@ -304,25 +358,6 @@ def runningmedian(X, Y, window, stepsize):
         stds_y.append(np.std(sorted_Y[min_i:max_i]))
 
     return np.asarray(medians_x), np.asarray(medians_y), np.asarray(stds_y)
-
-def id_artifacts(bright_sources, catalog, bmaj):
-    '''
-    Identify artifacts near bright sources
-    '''
-    catalog_coord = SkyCoord(catalog['RA'], catalog['DEC'], unit='deg', frame='icrs')
-
-    indices = []
-    for source in bright_sources:
-        source_coord = SkyCoord(source['RA'], source['DEC'], unit='deg', frame='icrs')
-
-        d2d = source_coord.separation(catalog_coord)
-        close = d2d < 10*bmaj*u.deg
-
-        indices.append(np.where(np.logical_and(close, catalog['Peak_flux'] < 0.05*source['Peak_flux']))[0])
-
-    indices = np.concatenate(indices)
-    unique_indices = np.unique(indices)
-    return unique_indices
 
 def size_error_condon(catalog, beam_maj, beam_min):
     # Implement errors for elliptical gaussians in the presence of correlated noise
