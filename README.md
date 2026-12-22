@@ -20,60 +20,56 @@ Perform source extraction on an image, outputting a catalog of sources or Gaussi
 Will perform sourcefinding on `<my_image>` and produce both a fits source catalog and DS9 region file. A plot will be produced showing the image and the sources as ellipses overlaid. 
 
 ```
-usage: sourcefinding.py [-h] [-o OUTPUT_FORMAT [OUTPUT_FORMAT ...]] [--mask]
+usage: sourcefinding.py [-h] [-o OUTPUT_FORMAT [OUTPUT_FORMAT ...]] [--parfile PARFILE] [--mask]
                         [--outdir OUTDIR] [--size SIZE] [--plot [PLOT]]
-                        [--spectral_index [SPECTRAL_INDEX]]
-                        [--max_separation MAX_SEPARATION] [--flag_artefacts]
-                        [--rms_image RMS_IMAGE] [--reuse_rmsmean]
-                        [--parfile PARFILE] [--survey SURVEY]
-                        [--pointing POINTING] [--redo_catalog REDO_CATALOG]
+                        [--spectral_index [SPECTRAL_INDEX]] [--max_separation MAX_SEPARATION]
+                        [--flag_artefacts] [--flag_ref_dist FLAG_REF_DIST] [--rms_image RMS_IMAGE]
+                        [--reuse_rmsmean] [--survey SURVEY] [--pointing POINTING]
+                        [--redo_catalog REDO_CATALOG]
                         image
 
 positional arguments:
   image                 Name of the image to perform sourcefinding on.
 
-optional arguments:
+options:
   -h, --help            show this help message and exit
   -o OUTPUT_FORMAT [OUTPUT_FORMAT ...], --output_format OUTPUT_FORMAT [OUTPUT_FORMAT ...]
-                        Output format of the catalog, supported formats are:
-                        ds9, fits, star, kvis, ascii, csv. In case of fits,
-                        ascii, ds9, or csv, additionally choose output catalog
-                        as either source list (srl) or gaussian list (gaul),
-                        default srl. Currently, only fits and csv formats can
-                        be used for further processing. Input can be multiple
-                        entries, e.g. -o fits:srl ds9 (default = fits:srl).
-  --mask                If specified, mask parameter file 'bdsf_args_mask' is
-                        used, and crtf mask file is produced.
-  --outdir OUTDIR       Name of directory to place output (default = image
-                        directory).
-  --size SIZE           If masking, multiply the size of the masks by this
-                        amount (default = 1.0).
-  --plot [PLOT]         Plot the results of the sourcefinding as a png of the
-                        image with sources overlaid, optionally provide an
-                        output filename (default = no plot).
+                        Output format of the catalog, supported formats are: ds9, fits, star,
+                        kvis, ascii, csv. In case of fits, ascii, ds9, or csv, additionally choose
+                        output catalog as either source list (srl) or gaussian list (gaul),
+                        default srl. Currently, only fits and csv formats can be used for further
+                        processing. Input can be multiple entries, e.g. -o fits:srl ds9 (default =
+                        fits:srl).
+  --parfile PARFILE     Specify PyBDSF parameter file, without .json extension.
+  --mask                If specified, mask parameter file 'bdsf_args_mask' is used, and crtf mask
+                        file is produced.
+  --outdir OUTDIR       Name of directory to place output (default = image directory).
+  --size SIZE           If masking, multiply the size of the masks by this amount (default = 1.0).
+  --plot [PLOT]         Plot the results of the sourcefinding as a png of the image with sources
+                        overlaid, optionally provide an output filename (default = no plot).
   --spectral_index [SPECTRAL_INDEX]
-                        Measure the spectral indices of the sources using a
-                        specified spectral index image. Can be FITS or CASA
-                        format. (default = do not measure spectral indices).
+                        Measure the spectral indices of the sources using a specified spectral
+                        index image. Can be FITS or CASA format. (default = do not measure
+                        spectral indices).
   --max_separation MAX_SEPARATION
-                        Only include sources in the final catalogue within a
-                        specified distance (in degrees) from the image centre.
-                        (default = include all sources)
-  --flag_artefacts      Add column for flagging artefacts around bright
-                        sources (default = do not flag)
+                        Only include sources in the final catalogue within a specified distance
+                        (in degrees) from the image centre. (default = include all sources)
+  --flag_artefacts      Add column for flagging artefacts around bright sources (default = do not
+                        flag)
+  --flag_ref_dist FLAG_REF_DIST
+                        Distance modifier for flagging around bright sources. A source at this
+                        distance with a SNR > 100 is considered as a bright source for flagging
+                        (default = 1 deg).
   --rms_image RMS_IMAGE
-                        Specify RMS alternative image to use for plotting
-                        (default = use RMS image from sourcefinding)
-  --reuse_rmsmean       Use already present rms and mean images for
-                        sourcefinding.
-  --parfile PARFILE     Alternative PyBDSF parameter file, without .json
-                        extension.
+                        Specify RMS alternative image to use for plotting (default = use RMS image
+                        from sourcefinding)
+  --reuse_rmsmean       Use already present rms and mean images for sourcefinding.
   --survey SURVEY       Name of the survey to be used in source names.
-  --pointing POINTING   Name of the pointing to be used in the pointing id.
-                        (default = 'OBJECT' from image header).
+  --pointing POINTING   Name of the pointing to be used in the pointing id. (default = 'OBJECT'
+                        from image header).
   --redo_catalog REDO_CATALOG
-                        Specify catalog file if you want some part of the
-                        process to be redone, but want to skip sourcefinding
+                        Specify catalog file if you want some part of the process to be redone,
+                        but want to skip sourcefinding
 ```
 
 ## catalog_matching.py
@@ -87,79 +83,67 @@ Will match the catalog `myimage_catalog.fits` to an external catalog, in this ca
 ```
 usage: catalog_matching.py [-h] [--match_sigma_extent MATCH_SIGMA_EXTENT]
                            [--search_dist SEARCH_DIST]
-                           [--source_overlap_percent SOURCE_OVERLAP_PERCENT]
-                           [--astro [ASTRO]] [--flux [FLUX]] [--plot [PLOT]]
-                           [--survey_name SURVEY_NAME] [--fluxtype FLUXTYPE]
-                           [--alpha ALPHA] [--output [OUTPUT]]
-                           [--annotate [ANNOTATE]] [--annotate_nonmatched]
-                           [--ra_center RA_CENTER] [--dec_center DEC_CENTER]
-                           [--fov FOV] [-d DPI]
+                           [--source_overlap_percent SOURCE_OVERLAP_PERCENT] [--astro [ASTRO]]
+                           [--flux [FLUX]] [--outcat [OUTCAT]] [--outcat_jointype OUTCAT_JOINTYPE]
+                           [--survey_name SURVEY_NAME] [--fluxtype FLUXTYPE] [--alpha ALPHA]
+                           [--annotate [ANNOTATE]] [--annotate_nonmatched] [--ra_center RA_CENTER]
+                           [--dec_center DEC_CENTER] [--fov FOV] [--noheader] [-d DPI]
                            input_cat ext_cat
 
 positional arguments:
   input_cat             Catalog made by PyBDSF.
-  ext_cat               External catalog to match to. Standard catalogues are
-                        NVSS, SUMMS, FIRST, TGSS, RACS-low or RACS-mid
-                        (default NVSS). Any other name will be interpreted as
-                        a file, or failing that a VO link. If a non-standard
-                        catalog is specified, the parsets/extcat.json file
-                        must be used to specify its details. Alternatively, if
-                        the external catalog is a PyBDSF catalog, it will be
-                        parsed as such if the filename contains the substring
+  ext_cat               External catalog to match to. Standard catalogues are NVSS, SUMMS, FIRST,
+                        TGSS, RACS-low or RACS-mid (default NVSS). Any other name will be
+                        interpreted as a file, or failing that a VO link. If a non-standard
+                        catalog is specified, the parsets/extcat.json file must be used to specify
+                        its details. Alternatively, if the external catalog is a PyBDSF catalog,
+                        it will be parsed as such if the filename contains the substring
                         'bdsfcat'.
 
-optional arguments:
+options:
   -h, --help            show this help message and exit
   --match_sigma_extent MATCH_SIGMA_EXTENT
-                        The matching extent used for sources, defined in
-                        sigma. Any sources within this extent will be
-                        considered matches. (default = 3 sigma = 1.27398 times
+                        The matching extent used for sources, defined in sigma. Any sources within
+                        this extent will be considered matches. (default = 3 sigma = 1.27398 times
                         the FWHM)
   --search_dist SEARCH_DIST
-                        Additional search distance beyond the source size to
-                        be used for matching, in arcseconds (default = 0)
+                        Additional search distance beyond the source size to be used for matching,
+                        in arcseconds (default = 0)
   --source_overlap_percent SOURCE_OVERLAP_PERCENT
-                        The percentage is used, of the ratio of size of the
-                        intersection area to size of the individual sources,
-                        to fine-tune source matches, in percentage (default =
-                        80)
-  --astro [ASTRO]       Plot the astrometric offset of the matches, optionally
-                        provide an output filename (default = don't plot
-                        astrometric offsets).
-  --flux [FLUX]         Plot the flux ratios of the matches, optionally
-                        provide an output filename (default = don't plot flux
-                        ratio).
-  --plot [PLOT]         Plot the field with the matched ellipses, optionally
-                        provide an output filename (default = don't plot the
-                        matched ellipses).
+                        The percentage is used, of the ratio of size of the intersection area to
+                        size of the individual sources, to fine-tune source matches, in percentage
+                        (default = 80)
+  --astro [ASTRO]       Plot the astrometric offset of the matches, optionally provide an output
+                        filename (default = don't plot astrometric offsets).
+  --flux [FLUX]         Plot the flux ratios of the matches, optionally provide an output filename
+                        (default = don't plot flux ratio).
+  --outcat [OUTCAT]     Output the result of the matching into a catalog, optionally provide an
+                        output filename (default = don't output a catalog).
+  --outcat_jointype OUTCAT_JOINTYPE
+                        Join type of output catalog. Default is 'inner' keeping only matched
+                        sources. Other options are 'outer', 'left', 'right'.
   --survey_name SURVEY_NAME
-                        Survey name of input catalog to use in matched catalog
-                        columns and plots
-  --fluxtype FLUXTYPE   Whether to use Total or Peak flux for determining the
-                        flux ratio (default = Total).
-  --alpha ALPHA         The spectral slope to assume for calculating the flux
-                        ratio, where Flux_1 = Flux_2 * (freq_1/freq_2)^alpha
-                        (default = -0.8)
-  --output [OUTPUT]     Output the result of the matching into a catalog,
-                        optionally provide an output filename (default = don't
-                        output a catalog).
+                        Survey name of input catalog to use in matched catalog columns and plots
+  --fluxtype FLUXTYPE   Whether to use Total or Peak flux for determining the flux ratio (default
+                        = Total).
+  --alpha ALPHA         The spectral slope to assume for calculating the flux ratio, where Flux_1
+                        = Flux_2 * (freq_1/freq_2)^alpha (default = -0.8)
   --annotate [ANNOTATE]
-                        Output the result of the matching into an annotation
-                        file, either kvis or ds9 (default = don't output
-                        annotation file).
+                        Output the result of the matching into an annotation file, either kvis or
+                        ds9 (default = don't output annotation file).
   --annotate_nonmatched
-                        Annotation file will include the non-macthed catalogue
-                        sources (default = don't show).
+                        Annotation file will include the non-macthed catalogue sources (default =
+                        don't show).
   --ra_center RA_CENTER
-                        Assumed centre (RA, degrees) for matching to external
-                        catalogues. (default = use CRVAL1/2 from image
-                        header).
+                        Assumed centre (RA, degrees) for matching to external catalogues. (default
+                        = use CRVAL1/2 from image header).
   --dec_center DEC_CENTER
-                        Assumed centre (DEC, degrees) for matching to external
-                        catalogues. (default = use CRVAL1/2 from image
-                        header).
-  --fov FOV             Assumed FOV (degrees) for matching to external
-                        catalogues. (default = use FOV of input image).
+                        Assumed centre (DEC, degrees) for matching to external catalogues.
+                        (default = use CRVAL1/2 from image header).
+  --fov FOV             Assumed FOV (degrees) for matching to external catalogues. (default = use
+                        FOV of input image).
+  --noheader            Do not use header information for matching, e.g. for deprojection. Current
+                        recommended way of dealing with coordinate system issues.
   -d DPI, --dpi DPI     DPI of the output images (default = 300).
 ```
 

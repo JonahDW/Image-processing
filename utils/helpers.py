@@ -55,7 +55,9 @@ def open_catalog(file):
 
     return cat
 
-def catalog_to_regions(catalog, ra='RA', dec='DEC', majax='Maj', minax='Min', PA='PA'):
+def catalog_to_regions(catalog, lon='RA', lat='DEC', 
+                       majax='Maj', minax='Min', PA='PA',
+                       frame='icrs'):
     """
     Convert catalog to a list of regions
 
@@ -67,9 +69,9 @@ def catalog_to_regions(catalog, ra='RA', dec='DEC', majax='Maj', minax='Min', PA
     List or elliptical regions
     """
     regions = Regions([
-        EllipseSkyRegion(center=SkyCoord(source[ra], source[dec], unit='deg'),
-                        height=source[majax]*u.deg, width=source[minax]*u.deg,
-                        angle=source[PA]*u.deg) for source in catalog])
+        EllipseSkyRegion(center=SkyCoord(source[lon], source[lat], unit='deg', frame=frame),
+                         height=source[majax]*u.deg, width=source[minax]*u.deg,
+                         angle=source[PA]*u.deg) for source in catalog])
     return regions
 
 def bdsf_catalog_galactic(catalog):

@@ -31,11 +31,13 @@ def flag_artifacts(catalog, img, rho0=1.0):
     Keyword arguments:
     catalog (table)  -- Input catalog
     img (bdsf Image) -- PyBDSF image instance
+    rho0 (float)     -- Distance modifier (degrees)
 
     Returns:
     Boolean array identifying suspected artifacts
     """
-    catalog_coord = SkyCoord(catalog['RA'], catalog['DEC'], unit='deg', frame='icrs')
+    catalog_coord = SkyCoord(catalog['RA'], catalog['DEC'], 
+                             unit='deg', frame='icrs')
 
     source_snr = catalog['Peak_flux']/catalog['Isl_rms']
     distance_mod = (catalog['Sep_PC'] / rho0)**2
@@ -43,10 +45,14 @@ def flag_artifacts(catalog, img, rho0=1.0):
 
     indices = []
     for source in catalog[bright_idx]:
-        source_coord = SkyCoord(source['RA'], source['DEC'], unit='deg', frame='icrs')
+        source_coord = SkyCoord(source['RA'], source['DEC'], 
+                                unit='deg', frame='icrs')
         d2d = source_coord.separation(catalog_coord)
         close = d2d < 10*img.beam[0]*u.deg
-        indices.append(np.where(np.logical_and(close, catalog['Peak_flux'] < 0.05*source['Peak_flux']))[0])
+
+        mask = np.logical_and(close, catalog['Peak_flux'] < 0.05*source['Peak_flux'])
+        if np.sum(mask) > 0:
+            indices.append(np.where(mask)[0])
 
     indices = np.concatenate(indices)
     unique_indices = np.unique(indices)
@@ -76,7 +82,7 @@ class Image:
 
         # Variables to hold bdsf outputs
         self.bdsf_img = None # PyBDSF Image class holds image info
-        self.galactic = False
+        self.frame = 'icrs'
         self.source_names = None
 
         self.srl_cat_file = None
@@ -105,25 +111,15 @@ class Image:
         argfile (str)        -- Input json file with bdsf arguments
         output_format (list) -- Output format(s) of catalog
         reuse_rmsmean (bool) -- Reuse rms and mean image in image directory
-
-        Returns:
-        out_srl_cat (str)  -- Path to source catalog
-        out_gaus_cat (str) -- Path to Gaussian component catalog
-        img (bdsf Image)   -- PyBDSF Image instance
         """
         path = Path(__file__).parent / argfile
         with open(path) as f:
             args_dict = json.load(f)
 
         # Make sure tuples are correctly parsed
-        if 'rms_box' in args_dict['process_image']:
-            rms_box_opt = args_dict['process_image']['rms_box']
-            if rms_box_opt is not None:
-                args_dict['process_image']['rms_box'] = ast.literal_eval(rms_box_opt)
-        if 'rms_box_bright' in args_dict['process_image']:
-            rms_box_bright_opt = args_dict['process_image']['rms_box_bright']
-            if rms_box_bright_opt is not None:
-                args_dict['process_image']['rms_box_bright'] = ast.literal_eval(rms_box_bright_opt)
+        for key in args_dict['process_image']:
+            if isinstance(args_dict['process_image'][key], list):
+                args_dict['process_image'][key] = tuple(args_dict['process_image'][key])
 
         if reuse_rmsmean:
             img = bdsf.process_image(self.image_file, **args_dict['process_image'],
@@ -181,9 +177,6 @@ class Image:
     def fake_run_bdsf(self):
         """
         Fake run PyBDSF on an image, only getting image parameters
-
-        Returns:
-        img -- PyBDSF Image instance
         """
         img = bdsf.process_image(self.image_file, advanced_opts=True,
                                 stop_at='read')
@@ -199,29 +192,35 @@ class Image:
             self.gaul_cat = helpers.open_catalog(self.gaul_cat_file)
 
         if 'GLON' in self.bdsf_img.header['CTYPE1'] and 'GLAT' in self.bdsf_img.header['CTYPE2']:
-            self.galactic = True
+            self.frame = 'galactic'
 
     def to_regions(self, which='srl'):
         """
         Convert catalogue to regions
+
+        Keyword arguments:
+        which (str) -- Which catalog to convert (srl or gaul)
         """
-        if self.galactic:
+        if self.frame == 'galactic':
             lon, lat = 'GLON', 'GLAT'
         else:
             lon, lat = 'RA', 'DEC'
         if which == 'srl' or which == 'both':
-            self.srl_regions = helpers.catalog_to_regions(self.srl_cat, lon, lat)
+            self.srl_regions = helpers.catalog_to_regions(self.srl_cat, lon, lat, 
+                                                          frame=self.frame)
         if which == 'gaul' or which == 'both':
-            self.gaul_regions = helpers.catalog_to_regions(self.gaul_cat, lon, lat)
+            self.gaul_regions = helpers.catalog_to_regions(self.gaul_cat, lon, lat,
+                                                           frame=self.frame)
 
     def transform_cat(self, max_separation, flag_artefacts, flag_ref_dist, which='srl'):
         """
         Adjust catalogue with additional columns and metadata
 
         Keyword arguments:
-        bdsf_img (bdsf Image)  -- Image class instance from PyBDSF
         max_separation (float) -- Maximum separation from image center
         flag_artefacts (bool)  -- Whether to flag potential artefacts
+        flag_ref_dist (float)  -- Reference disance for flaggin algorithm
+        which (str) -- Which catalog to transform (srl or gaul)
         """
         header = {}
         for i, x in enumerate(self.bdsf_img.header):
@@ -234,7 +233,7 @@ class Image:
             catalog = self.gaul_cat
 
         # Check if image is in galactic coordinates
-        if self.galactic:
+        if self.frame == 'galactic':
             catalog = helpers.bdsf_catalog_galactic(catalog)
             source_coord = SkyCoord(catalog['GLON'], catalog['GLAT'],
                                                 unit=(u.deg,u.deg))
@@ -318,13 +317,8 @@ class Image:
         Determine spectral indices of the sources given alpha image
 
         Keyword arguments:
-        image (str)       -- Name of total intensity image
         alpha_image (str) -- Name of spectral index image
-        catalog (table)   -- Catalogue of sources
-        regions (list)    -- Image regions corresponding to sources/Gaussians
-
-        Returns:
-        Catalog with spectral index columns added
+        which (str) -- Which catalog to use (srl or gaul)
         """
         if which == 'srl':
             regions = self.srl_regions
@@ -350,18 +344,20 @@ class Image:
         alpha_list, alpha_err_list = helpers.measure_image_regions(alpha_regions, alpha_image,
                                                                 weight_image=weight_image,
                                                                 weight_regions=weight_regions)
-
         a = Column(alpha_list, name='Spectral_index')
         b = Column(alpha_err_list, name='E_Spectral_index')
         catalog.add_columns([a,b], indexes=[10,10]) 
+
+        if which == 'srl':
+            self.srl_cat = catalog
+        if which == 'gaul':
+            self.gaul_cat = catalog
 
     def write_crtf_mask(self, size=1.0):
         """
         Write an output file containing sources to mask
 
         Keyword arguments:
-        imname (str)   -- Filename of the image
-        regions (list) -- Region or list of regions to write
         size (float)   -- Size multiplier of regions
         """
         regions = self.gaul_regions
@@ -488,9 +484,9 @@ def main():
         print(f'Using previously generated catalog and skipping sourcefinding')
         image.fake_run_bdsf()
         if mask:
-            image.gausl_cat = redo_catalog
+            image.gaul_cat_file = redo_catalog
         else:
-            image.srl_cat = redo_catalog
+            image.srl_cat_file = redo_catalog
     else:
         image.run_bdsf(bdsf_args, output_format, reuse_rmsmean)
 
